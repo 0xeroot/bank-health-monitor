@@ -236,7 +236,7 @@ MIT License — see [LICENSE](LICENSE).
 
 **0xeroot** — Data Analyst / Credit Risk Analytics
 - GitHub: [@0xeroot](https://github.com/0xeroot)
-- LinkedIn: [Your Profile]
-- Portfolio: [Your Site]
+- LinkedIn: 0xeroot
+- Portfolio: https://0xeroot.github.io
 
 *Built to demonstrate production-grade risk analytics engineering.*
