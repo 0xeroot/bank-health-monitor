@@ -1,0 +1,105 @@
+{
+  "total_banks": 100,
+  "avg_composite": 2.7,
+  "avg_tier1": 0.101414,
+  "avg_npl": 0.023534000000000003,
+  "avg_roa": 0.008439,
+  "peer_dist": [
+    {
+      "peer_group_name": "Community Banks (<$1B)",
+      "peer_group_key": 1,
+      "count_star()": 73,
+      "avg_score": 2.767123287671233
+    },
+    {
+      "peer_group_name": "Regional Banks ($1B-$10B)",
+      "peer_group_key": 2,
+      "count_star()": 16,
+      "avg_score": 2.625
+    },
+    {
+      "peer_group_name": "Large Regional ($10B-$50B)",
+      "peer_group_key": 3,
+      "count_star()": 8,
+      "avg_score": 2.5
+    },
+    {
+      "peer_group_name": "Super Regional ($50B-$250B)",
+      "peer_group_key": 4,
+      "count_star()": 1,
+      "avg_score": 2.0
+    },
+    {
+      "peer_group_name": "Money Center (>$250B)",
+      "peer_group_key": 5,
+      "count_star()": 2,
+      "avg_score": 2.0
+    }
+  ],
+  "top_banks": [
+    {
+      "institution_name": "Prairie Commercial #37",
+      "assets_b": "293824.557",
+      "camels_composite": 2
+    },
+    {
+      "institution_name": "Bayou National #78",
+      "assets_b": "268815.028",
+      "camels_composite": 2
+    },
+    {
+      "institution_name": "Valley Federal #27",
+      "assets_b": "124350.549",
+      "camels_composite": 2
+    },
+    {
+      "institution_name": "Community Trust #1",
+      "assets_b": "43908.856",
+      "camels_composite": 3
+    },
+    {
+      "institution_name": "Summit Trust #92",
+      "assets_b": "40614.886",
+      "camels_composite": 2
+    },
+    {
+      "institution_name": "Golden Gate Federal #76",
+      "assets_b": "30012.363",
+      "camels_composite": 2
+    },
+    {
+      "institution_name": "Granite State Bank #54",
+      "assets_b": "25003.722",
+      "camels_composite": 3
+    },
+    {
+      "institution_name": "Granite State Bank #14",
+      "assets_b": "22208.462",
+      "camels_composite": 2
+    },
+    {
+      "institution_name": "Heritage Savings #69",
+      "assets_b": "20221.079",
+      "camels_composite": 3
+    },
+    {
+      "institution_name": "Heritage Savings #49",
+      "assets_b": "16245.225",
+      "camels_composite": 3
+    }
+  ],
+  "composite_dist": [
+    {
+      "camels_composite": 2,
+      "count": 39
+    },
+    {
+      "camels_composite": 3,
+      "count": 52
+    },
+    {
+      "camels_composite": 4,
+      "count": 9
+    }
+  ]
+}
