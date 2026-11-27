@@ -39,7 +39,7 @@ Downloads quarterly **FFIEC 031/041 Call Reports** (official regulatory filings 
 ┌─────────────┐    ┌─────────────┐    ┌─────────────┐    ┌─────────────┐
 │  Download   │───▶│  Staging    │───▶│  Core       │───▶│  BI Layer   │
 │  (Python)   │    │  (DuckDB)   │    │  (Star      │    │  (Power BI  │
-│  Quarterly  │    │  Raw FFIEC  │    │  Schema)    │    │  / Tableau) │
+│  Quarterly  │    │  Raw FFIEC  │    │  Schema)    │    │  / Power BI │
 └─────────────┘    └─────────────┘    └─────────────┘    └─────────────┘
        │                  │                  │                  │
   - requests/         - schema           - fact_bank_      - CAMELS
@@ -55,7 +55,7 @@ Downloads quarterly **FFIEC 031/041 Call Reports** (official regulatory filings 
 2. **Staging** → Raw CSVs loaded to DuckDB with exact FFIEC schema (`sql/01_staging/`)
 3. **Core** → Cleaned star schema with conformed dimensions (`sql/02_core/`)
 4. **Marts** → CAMELS ratios + peer percentiles (`sql/03_marts/camels_ratios.sql`)
-5. **BI** → Power BI `.pbix` or Tableau `.twbx` connects to `core.duckdb`
+5. **BI** → Streamlit dashboard (`dashboard/app.py`) or Power BI `.pbix` connects to `core.duckdb`
 
 ---
 
@@ -64,7 +64,6 @@ Downloads quarterly **FFIEC 031/041 Call Reports** (official regulatory filings 
 ### Prerequisites
 - Python 3.11+
 - DuckDB (embedded, no server needed)
-- Power BI Desktop (free) or Tableau Public
 
 ### Install
 ```bash
@@ -74,9 +73,21 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Run Full Pipeline (Last 8 Quarters)
+### Option A: Sample Data (Instant, No Download)
+Generates 100 synthetic banks × 8 quarters with realistic FFIEC-shaped data.
 ```bash
-# 1. Download & extract
+# 1. Generate sample data & build core.duckdb
+python python/generate_sample_data.py
+
+# 2. Launch Streamlit dashboard
+streamlit run dashboard/app.py
+# Opens at http://localhost:8501
+```
+
+### Option B: Full FFIEC Pipeline (Production)
+Downloads ~200 MB/quarter from FFIEC CDR.
+```bash
+# 1. Download & extract (specify quarter range)
 python python/download.py --start-year 2022 --start-quarter 1 --extract
 
 # 2. Load staging (run SQL in DuckDB CLI or use python/load_staging.py)
@@ -92,6 +103,7 @@ duckdb data/processed/core.duckdb < sql/02_core/02_staging_to_core.sql
 duckdb data/processed/core.duckdb < sql/03_marts/camels_ratios.sql
 
 # 5. Open dashboard
+# Streamlit: streamlit run dashboard/app.py
 # Power BI: File → Open → dashboard/bank_health.pbix
 # Tableau: Open dashboard/bank_health.twbx
 ```

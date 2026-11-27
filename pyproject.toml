@@ -110,24 +110,4 @@ exclude_lines = [
     "if __name__ == .__main__.:",
 ]
 
-[tool.pre-commit-hooks]
-- id: ruff
-  name: ruff
-  entry: ruff check
-  language: system
-  types: [python]
-- id: ruff-format
-  name: ruff format
-  entry: ruff format
-  language: system
-  types: [python]
-- id: black
-  name: black
-  entry: black
-  language: system
-  types: [python]
-- id: mypy
-  name: mypy
-  entry: mypy
-  language: system
-  types: [python]
+# pre-commit hook definitions live in .pre-commit-config.yaml (YAML, not TOML)

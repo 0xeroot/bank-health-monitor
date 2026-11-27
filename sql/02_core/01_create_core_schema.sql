@@ -17,32 +17,34 @@ CREATE TABLE IF NOT EXISTS dim_date (
     fiscal_quarter        SMALLINT NOT NULL
 );
 
--- Populate date dimension (run once)
+-- Populate date dimension (quarter-end dates only, run once)
 INSERT INTO dim_date
 SELECT
     CAST(strftime('%Y%m%d', d) AS INTEGER) AS date_key,
     d AS full_date,
     CAST(strftime('%Y', d) AS SMALLINT) AS year,
-    CAST(strftime('%m', d) AS SMALLINT) / 3 + 1 AS quarter,
-    strftime('%Y', d) || 'Q' || (CAST(strftime('%m', d) AS SMALLINT) / 3 + 1) AS year_quarter,
-    date(d, 'start of quarter') AS quarter_start,
-    date(d, 'start of quarter', '+3 months', '-1 day') AS quarter_end,
-    CASE WHEN d = date(d, 'start of quarter', '+3 months', '-1 day') THEN 1 ELSE 0 END AS is_quarter_end,
+    ((CAST(strftime('%m', d) AS INTEGER) - 1) // 3 + 1)::SMALLINT AS quarter,
+    strftime('%Y', d) || 'Q' || ((CAST(strftime('%m', d) AS INTEGER) - 1) // 3 + 1)::VARCHAR AS year_quarter,
+    date_trunc('quarter', d) AS quarter_start,
+    date_trunc('quarter', d) + interval '3 months' - interval '1 day' AS quarter_end,
+    TRUE AS is_quarter_end,
     CAST(strftime('%Y', d) AS SMALLINT) AS fiscal_year,
-    CAST(strftime('%m', d) AS SMALLINT) / 3 + 1 AS fiscal_quarter
+    ((CAST(strftime('%m', d) AS INTEGER) - 1) // 3 + 1)::SMALLINT AS fiscal_quarter
 FROM (
-    SELECT date('2010-01-01', '+' || n || ' days') AS d
-    FROM generate_series(0, 5000) AS n
+    SELECT CAST(date('2010-01-01') + (n * interval '1 day') AS DATE) AS d
+    FROM generate_series(0, 10000) AS n
 )
-WHERE d <= date('now')
-  AND is_quarter_end = 1
+WHERE d <= CURRENT_DATE
+  AND d = date_trunc('quarter', d) + interval '3 months' - interval '1 day'
 ON CONFLICT DO NOTHING;
 
 
 -- ─── Dimension: Bank ────────────────────────────────────────────
+CREATE SEQUENCE IF NOT EXISTS dim_bank_key_seq START 1;
+
 CREATE TABLE IF NOT EXISTS dim_bank (
-    bank_key              BIGSERIAL PRIMARY KEY,
-    rssd_id               INTEGER NOT NULL UNIQUE,
+    bank_key              BIGINT PRIMARY KEY DEFAULT nextval('dim_bank_key_seq'),
+    rssd_id               INTEGER NOT NULL,
     institution_name      VARCHAR(255) NOT NULL,
     charter_type          VARCHAR(50),             -- National, State Member, State Non-Member
     charter_number        VARCHAR(20),
@@ -82,10 +84,11 @@ CREATE TABLE IF NOT EXISTS dim_regulator (
     regulator_abbrev      VARCHAR(10) NOT NULL
 );
 
+-- regulator_name values match dim_bank.primary_regulator labels exactly
 INSERT INTO dim_regulator VALUES
-    (1, '1', 'Office of the Comptroller of the Currency', 'OCC'),
-    (2, '2', 'Federal Reserve System', 'FED'),
-    (3, '3', 'Federal Deposit Insurance Corporation', 'FDIC')
+    (1, '1', 'OCC', 'OCC'),
+    (2, '2', 'Federal Reserve', 'FRB'),
+    (3, '3', 'FDIC', 'FDIC')
 ON CONFLICT DO NOTHING;
 
 
@@ -99,12 +102,13 @@ CREATE TABLE IF NOT EXISTS dim_peer_group (
     description           TEXT
 );
 
+-- asset_min/asset_max in thousands of dollars (FFIEC convention, matches fact tables)
 INSERT INTO dim_peer_group VALUES
-    (1, 'COMMUNITY', 'Community Banks (<$1B)', 0, 1000000000, 'Banks under $1B assets'),
-    (2, 'REGIONAL', 'Regional Banks ($1B-$10B)', 1000000000, 10000000000, 'Banks $1B-$10B assets'),
-    (3, 'LARGE_REGIONAL', 'Large Regional ($10B-$50B)', 10000000000, 50000000000, 'Banks $10B-$50B assets'),
-    (4, 'SUPER_REGIONAL', 'Super Regional ($50B-$250B)', 50000000000, 250000000000, 'Banks $50B-$250B assets'),
-    (5, 'MONEY_CENTER', 'Money Center (>$250B)', 250000000000, NULL, 'Banks >$250B assets')
+    (1, 'COMMUNITY', 'Community Banks (<$1B)', 0, 1000000, 'Banks under $1B assets'),
+    (2, 'REGIONAL', 'Regional Banks ($1B-$10B)', 1000000, 10000000, 'Banks $1B-$10B assets'),
+    (3, 'LARGE_REGIONAL', 'Large Regional ($10B-$50B)', 10000000, 50000000, 'Banks $10B-$50B assets'),
+    (4, 'SUPER_REGIONAL', 'Super Regional ($50B-$250B)', 50000000, 250000000, 'Banks $50B-$250B assets'),
+    (5, 'MONEY_CENTER', 'Money Center (>$250B)', 250000000, NULL, 'Banks >$250B assets')
 ON CONFLICT DO NOTHING;
 
 
@@ -250,7 +254,8 @@ CREATE INDEX IF NOT EXISTS idx_camels_composite ON fact_camels_ratios(camels_com
 -- ─── View: Latest Quarter Snapshot ──────────────────────────────
 CREATE OR REPLACE VIEW v_latest_quarter AS
 WITH latest_date AS (
-    SELECT MAX(date_key) AS max_date FROM dim_date WHERE is_quarter_end = 1
+    -- Latest quarter actually present in the data (dim_date may extend further)
+    SELECT MAX(date_key) AS max_date FROM fact_bank_quarterly
 )
 SELECT
     b.institution_name,
@@ -286,7 +291,8 @@ ORDER BY f.total_assets DESC;
 -- ─── View: Peer Benchmarks ──────────────────────────────────────
 CREATE OR REPLACE VIEW v_peer_benchmarks AS
 WITH latest_date AS (
-    SELECT MAX(date_key) AS max_date FROM dim_date WHERE is_quarter_end = 1
+    -- Latest quarter actually present in the data (dim_date may extend further)
+    SELECT MAX(date_key) AS max_date FROM fact_camels_ratios
 )
 SELECT
     pg.peer_group_name,

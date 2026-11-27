@@ -1,8 +1,11 @@
 -- ─────────────────────────────────────────────────────────────────
 -- Staging → Core ETL
 -- Transforms raw FFIEC staging tables into clean star schema
--- Run after validation passes
+-- Run against core.duckdb after staging validation passes
+-- (attaches staging.duckdb read-only from the repo-root layout)
 -- ─────────────────────────────────────────────────────────────────
+
+ATTACH IF NOT EXISTS 'data/processed/staging.duckdb' AS staging (READ_ONLY);
 
 -- ─── 1. Update dim_bank (SCD Type 2) ────────────────────────────
 -- New banks
@@ -32,51 +35,93 @@ SELECT
         ELSE 'Unknown'
     END AS primary_regulator,
     s.city, s.state, s.zip_code, s.county, s.cbsa_code,
+    -- Staging may hold FFIEC codes (1-5) or size labels
     CASE
-        WHEN s.total_assets < 100000 THEN '<$100M'
-        WHEN s.total_assets < 1000000 THEN '$100M-$1B'
-        WHEN s.total_assets < 10000000 THEN '$1B-$10B'
-        WHEN s.total_assets < 50000000 THEN '$10B-$50B'
-        ELSE '>$50B'
+        WHEN s.asset_size_class IN ('1','2','3','4','5') THEN
+            CASE s.asset_size_class
+                WHEN '1' THEN '<$100M'
+                WHEN '2' THEN '$100M-$1B'
+                WHEN '3' THEN '$1B-$10B'
+                WHEN '4' THEN '$10B-$50B'
+                ELSE '>$50B'
+            END
+        ELSE s.asset_size_class
     END AS asset_size_class,
     TRUE AS is_active,
-    s.report_date AS first_report_date,
-    s.report_date AS last_report_date,
-    s.report_date AS valid_from,
+    s.first_report_date,
+    s.last_report_date,
+    s.first_report_date AS valid_from,
     NULL AS valid_to,
     TRUE AS is_current,
     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-FROM stg_dim_bank s
-LEFT JOIN dim_bank d ON s.rssd_id = d.rssd_id
-WHERE d.rssd_id IS NULL
-ON CONFLICT (rssd_id) DO NOTHING;
+FROM staging.stg_dim_bank s
+LEFT JOIN dim_bank d ON s.rssd_id = d.rssd_id AND d.is_current = TRUE
+WHERE d.rssd_id IS NULL;
 
 -- Update existing banks (close old record, insert new if changed)
+-- NOTE: staging holds raw FFIEC codes ('1', '2', '3') while dim holds mapped labels,
+-- so compare the regulator against its mapped value, not the raw code.
 WITH changed AS (
     SELECT
         s.rssd_id,
         s.institution_name,
         s.city, s.state, s.zip_code,
-        s.primary_regulator,
-        s.report_date,
+        CASE s.primary_regulator
+            WHEN '1' THEN 'OCC'
+            WHEN '2' THEN 'Federal Reserve'
+            WHEN '3' THEN 'FDIC'
+            ELSE s.primary_regulator
+        END AS primary_regulator,
+        s.last_report_date AS report_date,
         d.bank_key,
         d.valid_from,
         d.is_current
-    FROM stg_dim_bank s
+    FROM staging.stg_dim_bank s
     JOIN dim_bank d ON s.rssd_id = d.rssd_id
     WHERE d.is_current = TRUE
-      AND (s.institution_name != d.institution_name
-           OR s.city != d.city
-           OR s.state != d.state
-           OR s.primary_regulator != d.primary_regulator)
+      AND (COALESCE(s.institution_name,'') != COALESCE(d.institution_name,'')
+           OR COALESCE(s.city,'') != COALESCE(d.city,'')
+           OR COALESCE(s.state,'') != COALESCE(d.state,'')
+           OR COALESCE(CASE s.primary_regulator
+                   WHEN '1' THEN 'OCC'
+                   WHEN '2' THEN 'Federal Reserve'
+                   WHEN '3' THEN 'FDIC'
+                   ELSE s.primary_regulator END, '') != COALESCE(d.primary_regulator,''))
 )
 UPDATE dim_bank
-SET valid_to = c.report_date - INTERVAL '1 day',
+SET valid_to = c.report_date - interval '1 day',
     is_current = FALSE,
     updated_at = CURRENT_TIMESTAMP
 FROM changed c
 WHERE dim_bank.bank_key = c.bank_key;
 
+WITH changed AS (
+    SELECT
+        s.rssd_id,
+        s.institution_name,
+        s.city, s.state, s.zip_code,
+        CASE s.primary_regulator
+            WHEN '1' THEN 'OCC'
+            WHEN '2' THEN 'Federal Reserve'
+            WHEN '3' THEN 'FDIC'
+            ELSE s.primary_regulator
+        END AS primary_regulator,
+        s.last_report_date AS report_date,
+        d.bank_key,
+        d.valid_from,
+        d.is_current
+    FROM staging.stg_dim_bank s
+    JOIN dim_bank d ON s.rssd_id = d.rssd_id
+    WHERE d.is_current = TRUE
+      AND (COALESCE(s.institution_name,'') != COALESCE(d.institution_name,'')
+           OR COALESCE(s.city,'') != COALESCE(d.city,'')
+           OR COALESCE(s.state,'') != COALESCE(d.state,'')
+           OR COALESCE(CASE s.primary_regulator
+                   WHEN '1' THEN 'OCC'
+                   WHEN '2' THEN 'Federal Reserve'
+                   WHEN '3' THEN 'FDIC'
+                   ELSE s.primary_regulator END, '') != COALESCE(d.primary_regulator,''))
+)
 INSERT INTO dim_bank (
     rssd_id, institution_name, charter_type, charter_number,
     fdic_cert_number, primary_regulator, city, state, zip_code,
@@ -98,38 +143,10 @@ SELECT
     c.report_date, NULL, TRUE
 FROM changed c
 JOIN dim_bank d ON c.rssd_id = d.rssd_id AND d.is_current = FALSE
-WHERE d.valid_to = c.report_date - INTERVAL '1 day';
+WHERE d.valid_to = c.report_date - interval '1 day';
 
 
--- ─── 2. Update peer group assignments ───────────────────────────
--- (Run after dim_bank updates)
-UPDATE dim_bank
-SET asset_size_class = CASE
-    WHEN total_assets < 100000 THEN '<$100M'
-    WHEN total_assets < 1000000 THEN '$100M-$1B'
-    WHEN total_assets < 10000000 THEN '$1B-$10B'
-    WHEN total_assets < 50000000 THEN '$10B-$50B'
-    ELSE '>$50B'
-END,
-peer_group_key = CASE
-    WHEN total_assets < 1000000000 THEN 1
-    WHEN total_assets < 10000000000 THEN 2
-    WHEN total_assets < 50000000000 THEN 3
-    WHEN total_assets < 250000000000 THEN 4
-    ELSE 5
-END
-FROM (
-    SELECT rssd_id, total_assets
-    FROM fact_bank_quarterly f
-    JOIN dim_date d ON f.date_key = d.date_key
-    WHERE d.is_quarter_end = 1
-      AND f.date_key = (SELECT MAX(date_key) FROM dim_date WHERE is_quarter_end = 1)
-) latest
-WHERE dim_bank.rssd_id = latest.rssd_id
-  AND dim_bank.is_current = TRUE;
-
-
--- ─── 3. Load fact_bank_quarterly ────────────────────────────────
+-- ─── 2. Load fact_bank_quarterly ─────────────────────────────────
 -- Aggregate from staging schedules into single fact row per bank-quarter
 INSERT INTO fact_bank_quarterly (
     bank_key, date_key, regulator_key, peer_group_key,
@@ -167,7 +184,14 @@ SELECT
     b.bank_key,
     d.date_key,
     dr.regulator_key,
-    b.peer_group_key,
+    -- Peer group (in thousands: $1B=1,000,000 | $250B=250,000,000)
+    CASE
+        WHEN rc.total_assets < 1000000 THEN 1
+        WHEN rc.total_assets < 10000000 THEN 2
+        WHEN rc.total_assets < 50000000 THEN 3
+        WHEN rc.total_assets < 250000000 THEN 4
+        ELSE 5
+    END AS peer_group_key,
 
     -- Balance Sheet (from RC)
     rc.total_assets,
@@ -218,22 +242,17 @@ SELECT
     rco.repricing_gap_1yr,
     rco.repricing_gap_1_5yr,
 
-    'etl_run_' || strftime('%Y%m%d_%H%M%S', 'now')
+    'etl_run_' || strftime('%Y%m%d_%H%M%S', CURRENT_TIMESTAMP)
 
-FROM stg_rc_balance_sheet rc
+FROM staging.stg_rc_balance_sheet rc
 JOIN dim_bank b ON rc.rssd_id = b.rssd_id AND b.is_current = TRUE
 JOIN dim_date d ON rc.report_date = d.full_date AND d.is_quarter_end = 1
-JOIN dim_regulator dr ON b.primary_regulator =
-    CASE dr.regulator_name
-        WHEN 'Office of the Comptroller of the Currency' THEN 'OCC'
-        WHEN 'Federal Reserve System' THEN 'FED'
-        WHEN 'Federal Deposit Insurance Corporation' THEN 'FDIC'
-    END
-LEFT JOIN stg_ri_income ri ON rc.rssd_id = ri.rssd_id AND rc.report_date = ri.report_date
-LEFT JOIN stg_rc_capital rcr ON rc.rssd_id = rcr.rssd_id AND rc.report_date = rcr.report_date
-LEFT JOIN stg_rc_loans rcc ON rc.rssd_id = rcc.rssd_id AND rc.report_date = rcc.report_date
-LEFT JOIN stg_rc_deposits rce ON rc.rssd_id = rce.rssd_id AND rc.report_date = rce.report_date
-LEFT JOIN stg_rc_other rco ON rc.rssd_id = rco.rssd_id AND rc.report_date = rco.report_date
+JOIN dim_regulator dr ON b.primary_regulator = dr.regulator_name
+LEFT JOIN staging.stg_ri_income ri ON rc.rssd_id = ri.rssd_id AND rc.report_date = ri.report_date
+LEFT JOIN staging.stg_rc_capital rcr ON rc.rssd_id = rcr.rssd_id AND rc.report_date = rcr.report_date
+LEFT JOIN staging.stg_rc_loans rcc ON rc.rssd_id = rcc.rssd_id AND rc.report_date = rcc.report_date
+LEFT JOIN staging.stg_rc_deposits rce ON rc.rssd_id = rce.rssd_id AND rc.report_date = rce.report_date
+LEFT JOIN staging.stg_rc_other rco ON rc.rssd_id = rco.rssd_id AND rc.report_date = rco.report_date
 WHERE NOT EXISTS (
     SELECT 1 FROM fact_bank_quarterly f
     WHERE f.bank_key = b.bank_key AND f.date_key = d.date_key
@@ -273,4 +292,17 @@ ON CONFLICT (bank_key, date_key) DO UPDATE SET
     total_wholesale_funding = EXCLUDED.total_wholesale_funding,
     repricing_gap_1yr = EXCLUDED.repricing_gap_1yr,
     repricing_gap_1_5yr = EXCLUDED.repricing_gap_1_5yr,
-    created_at = CURRENT_TIMESTAMP;
+    created_at = now();
+
+
+-- ─── 3. Assign peer groups to fact rows ─────────────────────────
+-- FFIEC dollar figures are in thousands: $1B=1,000,000 | $10B=10,000,000
+-- $50B=50,000,000 | $250B=250,000,000
+UPDATE fact_bank_quarterly
+SET peer_group_key = CASE
+    WHEN total_assets < 1000000 THEN 1       -- Community (<$1B)
+    WHEN total_assets < 10000000 THEN 2      -- Regional ($1B-$10B)
+    WHEN total_assets < 50000000 THEN 3       -- Large Regional ($10B-$50B)
+    WHEN total_assets < 250000000 THEN 4      -- Super Regional ($50B-$250B)
+    ELSE 5                                    -- Money Center (>$250B)
+END;

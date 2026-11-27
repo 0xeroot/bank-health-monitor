@@ -416,7 +416,7 @@ SELECT
     camels_c_score, camels_a_score, camels_m_score, camels_e_score, camels_l_score, camels_s_score,
     camels_composite,
     pct_tier1_ratio_peer, pct_npl_ratio_peer, pct_roa_peer, pct_efficiency_peer, pct_loan_deposit_peer,
-    'manual_run_' || strftime('%Y%m%d_%H%M%S', 'now')
+    'manual_run_' || strftime('%Y%m%d_%H%M%S', CURRENT_TIMESTAMP)
 FROM percentiled
 ON CONFLICT (bank_key, date_key) DO UPDATE SET
     tier1_risk_based_ratio = EXCLUDED.tier1_risk_based_ratio,
@@ -451,5 +451,5 @@ ON CONFLICT (bank_key, date_key) DO UPDATE SET
     pct_roa_peer = EXCLUDED.pct_roa_peer,
     pct_efficiency_peer = EXCLUDED.pct_efficiency_peer,
     pct_loan_deposit_peer = EXCLUDED.pct_loan_deposit_peer,
-    calculated_at = CURRENT_TIMESTAMP,
+    calculated_at = now(),
     load_batch_id = EXCLUDED.load_batch_id;
