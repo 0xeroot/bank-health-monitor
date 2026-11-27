@@ -1,0 +1,223 @@
+name: Quarterly Update
+
+on:
+  schedule:
+    # Runs 45 days after quarter-end: ~May 15, Aug 15, Nov 15, Feb 15
+    - cron: '0 6 15 2,5,8,11 *'  # 6 AM UTC on 15th of Feb, May, Aug, Nov
+  workflow_dispatch:
+    inputs:
+      quarter:
+        description: 'Quarter to process (YYYYQQ format, e.g., 2024Q2)'
+        required: false
+        type: string
+      force:
+        description: 'Force re-download and rebuild'
+        required: false
+        type: boolean
+        default: false
+
+env:
+  PYTHON_VERSION: '3.11'
+  DUCKDB_VERSION: '1.1.0'
+
+jobs:
+  download:
+    name: Download FFIEC Data
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      quarter: ${{ steps.determine-quarter.outputs.quarter }}
+      downloaded: ${{ steps.download.outputs.success }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Determine quarter
+        id: determine-quarter
+        run: |
+          if [ "${{ github.event.inputs.quarter }}" != "" ]; then
+            QUARTER="${{ github.event.inputs.quarter }}"
+          else
+            # Calculate previous quarter
+            python -c "
+            from datetime import datetime
+            now = datetime.now()
+            q = (now.month - 1) // 3  # 0-indexed previous quarter
+            y = now.year
+            if q == 0:
+              q = 4
+              y -= 1
+            print(f'{y}Q{q}')
+            "
+          fi
+          echo "quarter=$QUARTER" >> $GITHUB_OUTPUT
+
+      - name: Download quarter
+        id: download
+        run: |
+          YEAR=$(echo ${{ steps.determine-quarter.outputs.quarter }} | cut -c1-4)
+          QTR=$(echo ${{ steps.determine-quarter.outputs.quarter }} | cut -c6)
+          python python/download.py --quarter ${{ steps.determine-quarter.outputs.quarter }} --extract
+          echo "success=true" >> $GITHUB_OUTPUT
+
+      - name: Upload raw data artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: raw-data-${{ steps.determine-quarter.outputs.quarter }}
+          path: data/raw/
+          retention-days: 30
+
+  validate-and-build:
+    name: Validate & Build Core
+    needs: download
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download raw data artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: raw-data-${{ needs.download.outputs.quarter }}
+          path: data/raw/
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Set up DuckDB
+        run: |
+          curl -L https://github.com/duckdb/duckdb/releases/download/v${{ env.DUCKDB_VERSION }}/duckdb_cli-linux-amd64.zip -o duckdb.zip
+          unzip duckdb.zip
+          sudo mv duckdb /usr/local/bin/
+
+      - name: Create staging schema
+        run: |
+          mkdir -p data/processed
+          duckdb data/processed/staging.duckdb < sql/01_staging/01_create_staging_tables.sql
+
+      - name: Load staging data
+        run: |
+          python python/load_staging.py --quarter ${{ needs.download.outputs.quarter }}
+        # TODO: implement load_staging.py
+
+      - name: Validate staging
+        run: python python/validate.py --db data/processed/staging.duckdb --output validation-report.json
+
+      - name: Upload validation report
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report-${{ needs.download.outputs.quarter }}
+          path: validation-report.json
+
+      - name: Build core schema
+        run: |
+          duckdb data/processed/core.duckdb < sql/02_core/01_create_core_schema.sql
+
+      - name: Run staging to core ETL
+        run: |
+          duckdb data/processed/core.duckdb < sql/02_core/02_staging_to_core.sql
+
+      - name: Run CAMELS calculation
+        run: |
+          duckdb data/processed/core.duckdb < sql/03_marts/camels_ratios.sql
+
+      - name: Verify core data
+        run: |
+          duckdb data/processed/core.duckdb -c "
+            SELECT
+              d.year_quarter,
+              COUNT(*) AS banks,
+              ROUND(AVG(camels_composite), 2) AS avg_composite,
+              ROUND(AVG(tier1_risk_based_ratio)*100, 2) AS avg_tier1_pct,
+              ROUND(AVG(npl_ratio)*100, 2) AS avg_npl_pct,
+              ROUND(AVG(roa)*100, 2) AS avg_roa_pct
+            FROM fact_camels_ratios c
+            JOIN dim_date d ON c.date_key = d.date_key
+            GROUP BY d.year_quarter
+            ORDER BY d.year_quarter DESC
+            LIMIT 5;
+          "
+
+      - name: Upload core database
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-db-${{ needs.download.outputs.quarter }}
+          path: data/processed/core.duckdb
+          retention-days: 90
+
+  deploy-dashboard:
+    name: Deploy Dashboard
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download core database
+        uses: actions/download-artifact@v4
+        with:
+          name: core-db-${{ needs.download.outputs.quarter }}
+          path: data/processed/
+
+      - name: Build Power BI dashboard
+        run: |
+          # Power BI deployment requires service principal
+          # For now, upload .pbix as artifact
+          echo "Dashboard deployment placeholder"
+          # pbi-tools deploy --pbix dashboard/bank_health.pbix --workspace "Bank Health Monitor"
+
+      - name: Create release
+        uses: softprops/action-gh-release@v1
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          tag_name: v${{ needs.download.outputs.quarter }}
+          name: "Bank Health Monitor - ${{ needs.download.outputs.quarter }}"
+          body: |
+            Quarterly update for ${{ needs.download.outputs.quarter }}
+            
+            **Changes:**
+            - Updated CAMELS ratios for all US banks
+            - Peer benchmarks refreshed
+            - Dashboard updated
+            
+            **Data as of:** ${{ needs.download.outputs.quarter }} quarter-end
+          files: |
+            data/processed/core.duckdb
+            dashboard/bank_health.pbix
+          draft: false
+          prerelease: false
+
+  notify:
+    name: Notify Completion
+    needs: [validate-and-build, deploy-dashboard]
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Send Slack notification
+        if: env.SLACK_WEBHOOK_URL != ''
+        run: |
+          STATUS="${{ job.status }}"
+          QUARTER="${{ needs.download.outputs.quarter }}"
+          curl -X POST -H 'Content-type: application/json' \
+            --data "{\"text\":\"Bank Health Monitor quarterly update for $QUARTER: $STATUS\"}" \
+            $SLACK_WEBHOOK_URL
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+      - name: Log completion
+        run: |
+          echo "Quarterly update for ${{ needs.download.outputs.quarter }} completed with status: ${{ job.status }}"

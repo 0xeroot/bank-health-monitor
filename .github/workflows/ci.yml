@@ -1,0 +1,192 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  PYTHON_VERSION: '3.11'
+  DUCKDB_VERSION: '1.1.0'
+
+jobs:
+  lint-and-typecheck:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install ruff black mypy
+
+      - name: Run Ruff (lint)
+        run: ruff check python/ sql/ --output-format=github
+
+      - name: Run Black (format check)
+        run: black --check python/ sql/
+
+      - name: Run MyPy (type check)
+        run: mypy python/ --ignore-missing-imports
+
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run pytest
+        run: pytest tests/ -v --cov=python --cov-report=xml
+
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+
+  validate-sql:
+    name: Validate SQL Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up DuckDB
+        run: |
+          curl -L https://github.com/duckdb/duckdb/releases/download/v${{ env.DUCKDB_VERSION }}/duckdb_cli-linux-amd64.zip -o duckdb.zip
+          unzip duckdb.zip
+          sudo mv duckdb /usr/local/bin/
+
+      - name: Check SQL syntax
+        run: |
+          for f in sql/**/*.sql; do
+            echo "Checking $f..."
+            duckdb :memory: < "$f" || exit 1
+          done
+
+  validate-pipeline:
+    name: Pipeline Validation (Smoke Test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Create test data
+        run: |
+          mkdir -p data/raw data/processed
+          # Create minimal test fixtures
+          python -c "
+          import duckdb
+          conn = duckdb.connect('data/processed/staging.duckdb')
+          conn.execute('''
+            CREATE TABLE stg_rc_balance_sheet (
+              rssd_id INTEGER, report_date DATE, total_assets BIGINT,
+              total_loans_leases BIGINT, loans_leases_net BIGINT,
+              allowance_loan_losses BIGINT, total_deposits BIGINT,
+              total_equity BIGINT, source_file VARCHAR, load_batch_id VARCHAR
+            )
+          ''')
+          conn.execute('''
+            INSERT INTO stg_rc_balance_sheet VALUES
+              (12345, '2024-03-31', 1000000, 700000, 690000, 10000, 800000, 150000, 'test', 'batch1'),
+              (12345, '2024-06-30', 1050000, 730000, 720000, 10000, 840000, 160000, 'test', 'batch1')
+          ''')
+          conn.execute('''
+            CREATE TABLE stg_ri_income (
+              rssd_id INTEGER, report_date DATE, net_interest_income BIGINT,
+              total_noninterest_income BIGINT, total_noninterest_expense BIGINT,
+              provision_loan_losses BIGINT, net_income BIGINT,
+              nonaccrual_loans BIGINT, loans_90dpd_still_accruing BIGINT,
+              total_loans BIGINT, source_file VARCHAR, load_batch_id VARCHAR
+            )
+          ''')
+          conn.execute('''
+            INSERT INTO stg_ri_income VALUES
+              (12345, '2024-03-31', 8000, 2000, 5000, 1000, 3000, 5000, 1000, 700000, 'test', 'batch1'),
+              (12345, '2024-06-30', 8500, 2100, 5200, 1000, 3200, 4000, 800, 730000, 'test', 'batch1')
+          ''')
+          conn.execute('''
+            CREATE TABLE stg_rc_capital (
+              rssd_id INTEGER, report_date DATE, tier1_capital BIGINT,
+              total_capital BIGINT, risk_weighted_assets BIGINT,
+              source_file VARCHAR, load_batch_id VARCHAR
+            )
+          ''')
+          conn.execute('''
+            INSERT INTO stg_rc_capital VALUES
+              (12345, '2024-03-31', 120000, 140000, 800000, 'test', 'batch1'),
+              (12345, '2024-06-30', 125000, 145000, 850000, 'test', 'batch1')
+          ''')
+          conn.execute('''
+            CREATE TABLE stg_dim_bank (
+              rssd_id INTEGER, institution_name VARCHAR, charter_type VARCHAR,
+              primary_regulator VARCHAR, city VARCHAR, state VARCHAR,
+              is_active BOOLEAN, first_report_date DATE, last_report_date DATE
+            )
+          ''')
+          conn.execute('''
+            INSERT INTO stg_dim_bank VALUES
+              (12345, 'Test Bank', '1', '1', 'Test City', 'CA', true, '2020-03-31', '2024-06-30')
+          ''')
+          conn.close()
+          print('Test fixtures created')
+          "
+
+      - name: Run validation
+        run: python python/validate.py --db data/processed/staging.duckdb
+
+      - name: Build core schema
+        run: |
+          duckdb data/processed/core.duckdb < sql/02_core/01_create_core_schema.sql
+
+      - name: Run staging to core ETL
+        run: |
+          duckdb data/processed/core.duckdb < sql/02_core/02_staging_to_core.sql
+
+      - name: Run CAMELS calculation
+        run: |
+          duckdb data/processed/core.duckdb < sql/03_marts/camels_ratios.sql
+
+      - name: Verify outputs
+        run: |
+          duckdb data/processed/core.duckdb -c "
+            SELECT bank_key, date_key, camels_composite, tier1_risk_based_ratio, npl_ratio, roa
+            FROM fact_camels_ratios
+            ORDER BY date_key;
+          "
+
+  build-docs:
+    name: Build Documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check docs exist
+        run: |
+          test -f docs/data_dictionary.md
+          test -f docs/camels_methodology.md
+          test -f docs/architecture.md
+          echo "All docs present"

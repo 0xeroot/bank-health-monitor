@@ -1,0 +1,133 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bank-health-monitor"
+version = "1.0.0"
+description = "CAMELS dashboard for US banks from FFIEC Call Reports"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [{name = "0xeroot", email = "your@email.com"}]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Topic :: Office/Business :: Financial",
+]
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.1.0",
+    "pandas>=2.2.0",
+    "numpy>=1.26.0",
+    "tqdm>=4.66.0",
+    "requests>=2.31.0",
+    "click>=8.1.0",
+    "pyyaml>=6.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.1.0",
+    "pytest-mock>=3.12.0",
+    "ruff>=0.5.0",
+    "black>=24.0.0",
+    "mypy>=1.10.0",
+    "pre-commit>=3.6.0",
+    "great-expectations>=0.18.0",
+]
+ml = [
+    "mlflow>=2.10.0",
+    "scikit-learn>=1.4.0",
+    "xgboost>=2.0.0",
+]
+viz = [
+    "streamlit>=1.35.0",
+    "plotly>=5.20.0",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+select = ["E", "F", "I", "W", "UP", "B", "C4", "SIM", "T20"]
+ignore = ["E501", "B008"]
+fixable = ["ALL"]
+unfixable = ["T20"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "T201"]
+"python/download.py" = ["T201"]
+"python/validate.py" = ["T201"]
+"python/load_staging.py" = ["T201"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+include = '\.pyi?$'
+exclude = '''
+/(
+  \.git
+  | \.venv
+  | build
+  | dist
+)/
+'''
+
+[tool.mypy]
+python_version = "3.11"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+check_untyped_defs = true
+no_implicit_optional = true
+strict_optional = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = "-v --strict-markers --tb=short"
+markers = [
+    "slow: marks tests as slow",
+    "integration: marks tests as integration tests",
+]
+
+[tool.coverage.run]
+source = ["python"]
+omit = ["tests/*", "*/__pycache__/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
+[tool.pre-commit-hooks]
+- id: ruff
+  name: ruff
+  entry: ruff check
+  language: system
+  types: [python]
+- id: ruff-format
+  name: ruff format
+  entry: ruff format
+  language: system
+  types: [python]
+- id: black
+  name: black
+  entry: black
+  language: system
+  types: [python]
+- id: mypy
+  name: mypy
+  entry: mypy
+  language: system
+  types: [python]

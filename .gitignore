@@ -1,0 +1,51 @@
+# ─── Data ────────────────────────────────────────────────────────
+data/raw/
+data/processed/*.duckdb
+data/processed/*.parquet
+!data/processed/.gitkeep
+
+# ─── Python ──────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ─── IDE ─────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── OS ──────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ─── Dashboard ───────────────────────────────────────────────────
+dashboard/*.pbix
+dashboard/*.twbx
+dashboard/*.twb
+
+# ─── Environment ─────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+
+# ─── Logs ────────────────────────────────────────────────────────
+*.log
+data/raw/download.log
+
+# ─── MLflow (if used) ────────────────────────────────────────────
+mlruns/
+
+# ─── Temporary ───────────────────────────────────────────────────
+tmp/
+temp/
+*.tmp

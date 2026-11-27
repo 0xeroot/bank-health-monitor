@@ -1,0 +1,31 @@
+# ─── Core Data Stack ────────────────────────────────────────────
+duckdb>=1.1.0
+pandas>=2.2.0
+numpy>=1.26.0
+tqdm>=4.66.0
+requests>=2.31.0
+
+# ─── Validation & Quality ───────────────────────────────────────
+great-expectations>=0.18.0  # optional, for advanced validation
+
+# ─── CLI & Utilities ────────────────────────────────────────────
+click>=8.1.0
+pyyaml>=6.0.0
+python-dotenv>=1.0.0
+
+# ─── Testing ────────────────────────────────────────────────────
+pytest>=8.0.0
+pytest-cov>=4.1.0
+pytest-mock>=3.12.0
+
+# ─── Development ────────────────────────────────────────────────
+ruff>=0.5.0
+black>=24.0.0
+mypy>=1.10.0
+pre-commit>=3.6.0
+
+# ─── Optional: MLflow for experiment tracking (Project 2) ───────
+# mlflow>=2.10.0
+
+# ─── Optional: Streamlit for dashboard (Project 3) ──────────────
+# streamlit>=1.35.0
