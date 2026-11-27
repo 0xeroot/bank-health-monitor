@@ -29,9 +29,22 @@ Downloads quarterly **FFIEC 031/041 Call Reports** (official regulatory filings 
 | **Peer Benchmarks** | Percentile rankings within asset-size peer groups |
 | **Watchlist** | Custom bank list with threshold alerts |
 
-![Dashboard Screenshot](docs/dashboard-preview.png)
+> **Dashboard Screenshots**: After first run (`streamlit run dashboard/app.py`), capture screenshots and save to `docs/screenshots/`. See [dashboard/README.md](dashboard/README.md#screenshots) for the full list.
 
 ---
+
+## 📸 Screenshots (add after first run)
+
+| Tab | Preview |
+|-----|---------|
+| Executive Summary | ![Executive](docs/screenshots/executive.png) |
+| Capital Adequacy | ![Capital](docs/screenshots/capital.png) |
+| Asset Quality | ![Asset Quality](docs/screenshots/asset-quality.png) |
+| Earnings & Efficiency | ![Earnings](docs/screenshots/earnings.png) |
+| Liquidity & Risk | ![Liquidity](docs/screenshots/liquidity.png) |
+| Bank Detail | ![Bank Detail](docs/screenshots/bank-detail.png) |
+
+*Run `python python/generate_sample_data.py && streamlit run dashboard/app.py` to generate the dashboard, then add screenshots to `docs/screenshots/`.*
 
 ## 🏗 Architecture
 

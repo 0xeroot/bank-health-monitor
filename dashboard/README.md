@@ -59,7 +59,51 @@ Composite = average of 6 component scores, rounded.
 
 ## Screenshots
 
-*(Add screenshots after first run)*
+After running `streamlit run dashboard/app.py`, you'll see these tabs:
+
+### Executive Summary
+- Composite CAMELS distribution (histogram 1–5)
+- Top 20 banks by assets with color-coded composite scores
+- Watchlist: banks with composite ≥ 4
+
+### Capital Adequacy
+- Tier 1 Risk-Based Capital histogram
+- Tier 1 vs Total Capital scatter (peer-colored)
+- Peer benchmark table (median Tier 1, Total Capital, Leverage)
+
+### Asset Quality
+- NPL Ratio distribution
+- NPL vs Reserve Coverage scatter
+- CRE Concentration vs NPL scatter
+- Peer NPL benchmarks
+
+### Earnings & Efficiency
+- ROA & Efficiency Ratio distributions
+- ROA vs Efficiency scatter
+- Peer earnings benchmarks (median ROA, ROE, Efficiency)
+
+### Liquidity & Risk
+- Loan/Deposit ratio distribution
+- Liquid Assets ratio distribution
+- L/D vs Liquidity scatter
+- Interest Rate Risk (repricing gap / total assets)
+
+### Bank Detail
+- Search any bank by name
+- 8-quarter trend charts: Composite, Tier 1, NPL, ROA, Efficiency, L/D
+- Component score breakdown
+
+**To add real screenshots:** Run the dashboard, press `PrtSc` or use a tool like ShareX, save as `docs/screenshots/executive.png`, `docs/screenshots/capital.png`, etc., then update the markdown below.
+
+```markdown
+<!-- Replace these placeholder lines with actual images -->
+![Executive Summary](docs/screenshots/executive.png)
+![Capital Adequacy](docs/screenshots/capital.png)
+![Asset Quality](docs/screenshots/asset-quality.png)
+![Earnings & Efficiency](docs/screenshots/earnings.png)
+![Liquidity & Risk](docs/screenshots/liquidity.png)
+![Bank Detail](docs/screenshots/bank-detail.png)
+```
 
 ## Troubleshooting
 
